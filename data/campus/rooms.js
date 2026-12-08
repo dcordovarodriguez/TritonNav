@@ -432,7 +432,11 @@ const CAMPUS_ROOMS = [
       "retrievedAt": "2026-11-08T03:54:35.883Z"
     }
   }
-];
+].map(room => {
+  // The Facilities sheets for these two buildings use B, not 0, on signs/directories.
+  if (room.source?.sourceType !== "classroom-attributes" || !["coalition","malk-hall"].includes(room.buildingId)) return room;
+  return {...room, floorLabel:room.floor === 0 ? "B" : room.floor == null ? null : String(room.floor)};
+});
 
 module.exports = {
   CAMPUS_ROOMS,

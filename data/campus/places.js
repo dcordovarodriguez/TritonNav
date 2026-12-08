@@ -8,6 +8,7 @@ const UCSD_REC_LINKS = {
 };
 
 const CAMPUS_PLACES = [
+  ...require("./tritonCenter.js").places,
   {
     id: "geisel-library-place",
     name: "Geisel Library",

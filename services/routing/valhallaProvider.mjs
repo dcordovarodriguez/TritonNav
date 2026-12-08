@@ -146,18 +146,6 @@ function areSameCoordinate(left, right) {
   return Array.isArray(left) && Array.isArray(right) && left[0] === right[0] && left[1] === right[1];
 }
 
-function getRouteWarnings(options = {}) {
-  const warnings = [];
-
-  if (options.wheelchair || options.avoidStairs) {
-    warnings.push(
-      "Accessibility preferences were preserved, but full wheelchair-accessible routing is not guaranteed by the current Valhalla pedestrian request."
-    );
-  }
-
-  return warnings;
-}
-
 export function normalizeValhallaRouteResponse(response, { origin, destination }) {
   const trip = response?.trip;
   const legs = Array.isArray(trip?.legs) ? trip.legs : [];
@@ -246,6 +234,9 @@ export function normalizeValhallaRouteResponse(response, { origin, destination }
 }
 
 export async function requestValhallaWalkingRoute({ origin, destination, options = {} }) {
+  if (options.wheelchair || options.avoidStairs) {
+    throw new RoutingError(ROUTE_ERROR_CODES.UNROUTABLE, "No verified step-free pedestrian route is available.");
+  }
   const configuration = getValhallaConfiguration();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
@@ -269,15 +260,19 @@ export async function requestValhallaWalkingRoute({ origin, destination, options
       units: "kilometers"
     }
   };
-  const warnings = getRouteWarnings(options);
 
   try {
-    const response = await fetch(configuration.url, {
+    const send = () => fetch(configuration.url, {
       method: "POST",
       headers,
       body: JSON.stringify(body),
       signal: controller.signal
     });
+    let response = await send();
+    if ([502, 503, 504].includes(response.status) && !controller.signal.aborted) {
+      await response.body?.cancel();
+      response = await send(); // One transient retry within the same eight-second deadline.
+    }
 
     if (!response.ok) {
       const code = response.status === 400 || response.status === 404
@@ -296,11 +291,7 @@ export async function requestValhallaWalkingRoute({ origin, destination, options
       );
     }
 
-    const route = normalizeValhallaRouteResponse(payload, { origin, destination });
-    return {
-      ...route,
-      warnings: [...route.warnings, ...warnings]
-    };
+    return normalizeValhallaRouteResponse(payload, { origin, destination });
   } catch (error) {
     if (error?.name === "AbortError") {
       throw new RoutingError(

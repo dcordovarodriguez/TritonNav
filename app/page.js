@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import MapView from "@/components/MapView";
+import EntranceHandoff from "@/components/EntranceHandoff";
 import { getLocationById } from "@/data/locations";
 import { useLocation } from "@/hooks/useLocation";
 import destinationIntelligence from "@/lib/campus/destinationIntelligence";
 import campusResolver from "@/lib/campus/resolver";
-import { calculateDistanceMeters, metersToFeet } from "@/lib/distance";
-import { createRouteLineString } from "@/lib/mapGeometry";
+import collegeCatalog from "@/lib/campus/collegeInventory";
+import { metersToFeet } from "@/lib/distance";
 import {
   buildNavigationHref,
   getCampusRoutingPoint,
@@ -22,12 +23,11 @@ import {
   resolveActiveRouteOrigin
 } from "@/lib/originSelection.mjs";
 import { requestWalkingRoute } from "@/services/routingService.mjs";
+import { chooseEntrance } from "@/lib/routing/chooseEntrance.mjs";
+import { calculateDirectLineEstimate, canUseDirectLineFallback } from "@/lib/routing/directLineEstimate.mjs";
 
 const { createDestinationIntelligence, UTILITY_CATEGORIES } = destinationIntelligence;
-const { getAllCampusBuildings, getAllCampusColleges } = campusResolver;
-const CAMPUS_BUILDING_NAMES = new Map(
-  getAllCampusBuildings().map((building) => [building.id, building.name])
-);
+const { getAllCampusColleges } = campusResolver;
 
 const DEFAULT_QUERY = "";
 const DEMO_SEARCHES = ["CSB 115", "MOS 0114", "MANDE B202", "DIB 122"];
@@ -70,10 +70,14 @@ const CAMPUS_COLLEGE_MARKERS = getAllCampusColleges().map((college) => ({
   label: COLLEGE_MARKER_LABELS[college.id] || college.name.replace(/\s+College$/i, ""),
   coordinates: college.centroid,
   source: college.source,
-  associatedBuildings: college.associatedBuildingIds.map(
-    (buildingId) => CAMPUS_BUILDING_NAMES.get(buildingId) || buildingId
-  )
+  buildings: collegeCatalog.collegeInventory(college).buildings,
+  associatedBuildings: collegeCatalog.collegeInventory(college).buildings.map(b => b.name)
 }));
+const HOUSING_GROUPS = campusResolver.getAllCampusHousingCommunities().filter(c => !c.collegeId).map(c => {
+  const buildings = (c.buildingIds || []).map(id => campusResolver.resolveBuildingById(id)).filter(Boolean);
+  return {id:c.id, name:c.name, buildings, associatedBuildings:buildings.map(b => b.name)};
+});
+const DESTINATION_GROUPS = [...CAMPUS_COLLEGE_MARKERS, ...HOUSING_GROUPS];
 const FALLBACK_ORIGIN = {
   lat: 32.88114,
   lng: -117.23758,
@@ -84,7 +88,7 @@ const DEVELOPMENT_TEST_ORIGIN_IDS = [
   "price-center",
   "mandeville-center",
   "warren-lecture-hall",
-  "sixth-college"
+  "mos"
 ];
 const DEVELOPMENT_TEST_ORIGINS = DEVELOPMENT_TEST_ORIGIN_IDS.map((id) => {
   const location = getLocationById(id);
@@ -124,7 +128,6 @@ const SEARCH_MODES = {
   DESTINATION: "destination",
   ORIGIN: "origin"
 };
-const WALKING_METERS_PER_MINUTE = 80.4672;
 const METERS_PER_MILE = 1609.344;
 const FEET_PER_MILE = 5280;
 
@@ -173,52 +176,6 @@ function hasCoordinates(point) {
   return Number.isFinite(point?.lat) && Number.isFinite(point?.lng);
 }
 
-function getRoutePoint(origin, destination, latitudeRatio, longitudeRatio) {
-  return {
-    lat: origin.lat + (destination.lat - origin.lat) * latitudeRatio,
-    lng: origin.lng + (destination.lng - origin.lng) * longitudeRatio
-  };
-}
-
-function buildRouteGeoPath(origin, destination) {
-  if (!hasCoordinates(origin) || !hasCoordinates(destination)) {
-    return [];
-  }
-
-  const latitudeDelta = Math.abs(destination.lat - origin.lat);
-  const longitudeDelta = Math.abs(destination.lng - origin.lng);
-
-  if (latitudeDelta + longitudeDelta < 0.00025) {
-    return [origin, destination];
-  }
-
-  const followsEastWestAxis = longitudeDelta >= latitudeDelta;
-
-  return followsEastWestAxis
-    ? [
-        origin,
-        getRoutePoint(origin, destination, 0.12, 0.45),
-        getRoutePoint(origin, destination, 0.72, 0.58),
-        destination
-      ]
-    : [
-        origin,
-        getRoutePoint(origin, destination, 0.45, 0.12),
-        getRoutePoint(origin, destination, 0.58, 0.72),
-        destination
-      ];
-}
-
-function calculateRouteDistanceMeters(routePath, origin, destination) {
-  if (routePath.length < 2) return calculateDistanceMeters(origin, destination);
-
-  return routePath.reduce((totalDistance, point, index) => {
-    if (index === 0) return totalDistance;
-    const segmentDistance = calculateDistanceMeters(routePath[index - 1], point);
-    return totalDistance + (segmentDistance || 0);
-  }, 0);
-}
-
 function formatRouteDistance(distanceMeters) {
   const feet = metersToFeet(distanceMeters);
   if (!feet) return "Distance unavailable";
@@ -227,18 +184,16 @@ function formatRouteDistance(distanceMeters) {
 }
 
 function buildRoutePreview({ origin, destination, destinationLabel, originLabel }) {
-  const geoPath = buildRouteGeoPath(origin, destination);
-  const distanceMeters = calculateRouteDistanceMeters(geoPath, origin, destination);
-  const walkMinutes = distanceMeters
-    ? Math.max(1, Math.round(distanceMeters / WALKING_METERS_PER_MINUTE))
-    : null;
+  const estimate = calculateDirectLineEstimate(origin, destination);
+  if (!estimate) return null;
 
   return {
     destinationLabel,
-    distanceLabel: formatRouteDistance(distanceMeters),
-    walkTimeLabel: walkMinutes ? formatDurationMinutes(walkMinutes) : "Time unavailable",
+    distanceLabel: formatRouteDistance(estimate.distanceMeters),
+    walkTimeLabel: formatDurationMinutes(estimate.durationMinutes),
     originLabel,
-    geoPath
+    geoPath: estimate.points,
+    isEstimated: true
   };
 }
 
@@ -248,13 +203,13 @@ function formatRouteDurationSeconds(durationSeconds) {
 }
 
 function buildRouteFeatureFromNormalizedRoute(route) {
-  if (!route?.geometry) return null;
+  if (!route?.geometry || route.provider !== "valhalla" || route.isEstimated !== false) return null;
 
   return {
     type: "Feature",
     properties: {
       provider: route.provider,
-      geometryType: route.isEstimated ? "temporary-preview" : "walking-route"
+      geometryType: "walking-route"
     },
     geometry: route.geometry
   };
@@ -278,7 +233,7 @@ function getRouteErrorMessage(error) {
   }
 
   if (error?.code === "UNROUTABLE") {
-    return "TritonNav could not calculate a walking route for those coordinates.";
+    return error.message || "No pedestrian route was found for those coordinates.";
   }
 
   return error?.message || "Walking route could not be calculated.";
@@ -297,7 +252,7 @@ function getCollapsedSheetSummary({
       detail: exploredCollege
         ? exploredCollege.associatedBuildings.length
           ? `${exploredCollege.associatedBuildings.length} linked destinations`
-          : "Representative campus anchor"
+          : "No individual building verified here yet"
         : "Tap a college marker"
     };
   }
@@ -305,14 +260,14 @@ function getCollapsedSheetSummary({
   if (sheetState === SHEET_STATES.SELECTED && routePreview) {
     return {
       title: routePreview.destinationLabel,
-      detail: routePreview.walkTimeLabel
+      detail: routePreview.isEstimated ? `${routePreview.walkTimeLabel} direct-line estimate` : routePreview.walkTimeLabel
     };
   }
 
   if (sheetState === SHEET_STATES.ROUTE && routePreview) {
     return {
       title: routePreview.destinationLabel,
-      detail: `${routePreview.walkTimeLabel} - route preview`
+      detail: routePreview.isEstimated ? `${routePreview.walkTimeLabel} direct-line estimate` : `${routePreview.walkTimeLabel} - route preview`
     };
   }
 
@@ -335,7 +290,7 @@ function getArrivalSummary(routeDetails) {
 
   const accessibilityLabel =
     routeDetails.entranceAccessible === true
-      ? "accessible entrance"
+      ? "check step-free access on arrival"
       : routeDetails.entranceAccessible === false
         ? "accessibility unverified"
         : "accessibility unknown";
@@ -345,9 +300,9 @@ function getArrivalSummary(routeDetails) {
 
 function hasIndoorDirections(indoorDirections) {
   return Boolean(
-    indoorDirections?.summary ||
+    indoorDirections?.verified === true && (indoorDirections?.summary ||
       indoorDirections?.steps?.length ||
-      indoorDirections?.finalLandmark
+      indoorDirections?.finalLandmark)
   );
 }
 
@@ -381,21 +336,12 @@ function IndoorDirectionsDetails({ indoorDirections }) {
   );
 }
 
-function createFinalConnectorGeometry(routingDestination, displayDestination) {
-  if (!hasCoordinates(routingDestination) || !hasCoordinates(displayDestination)) return null;
-
-  const connectorDistance = calculateDistanceMeters(routingDestination, displayDestination);
-  if (!connectorDistance || connectorDistance < 2 || connectorDistance > 80) return null;
-
-  return createRouteLineString([routingDestination, displayDestination]);
-}
-
 function getRoutePanelEyebrow(routeStatus) {
   if (routeStatus === ROUTE_STATES.SUCCESS) return "Walking Route Preview";
   if (routeStatus === ROUTE_STATES.LOADING) return "Calculating Route";
   if (routeStatus === ROUTE_STATES.ROUTING_UNAVAILABLE) return "Routing Not Connected";
   if (routeStatus === ROUTE_STATES.ERROR) return "Route Unavailable";
-  return "Temporary Route Preview";
+  return "Straight-Line Estimate";
 }
 
 function formatVerificationStatus(status) {
@@ -520,6 +466,7 @@ export default function HomePage() {
   const [selectedCollegeId, setSelectedCollegeId] = useState("");
   const [activeUtilityId, setActiveUtilityId] = useState("");
   const [roomLookupQuery, setRoomLookupQuery] = useState("");
+  const [stepFree, setStepFree] = useState(false);
   const [routeRequest, setRouteRequest] = useState({
     status: ROUTE_STATES.IDLE,
     route: null,
@@ -530,6 +477,7 @@ export default function HomePage() {
   });
   const routeAbortRef = useRef(null);
   const routeSequenceRef = useRef(0);
+  const rerouteOnOriginChange = useRef(false);
   const searchInputRef = useRef(null);
   const searchBlurTimerRef = useRef(null);
   const dragStateRef = useRef({
@@ -650,12 +598,11 @@ export default function HomePage() {
     [collegeExploreActive, selectedCollegeId]
   );
   const exploredCollege = collegeExploreActive
-    ? CAMPUS_COLLEGE_MARKERS.find((college) => college.id === selectedCollegeId) || null
+    ? DESTINATION_GROUPS.find((college) => college.id === selectedCollegeId) || null
     : null;
-  const destination = navigationData?.destination;
-  const routingDestination = navigationData?.normalizedBuilding?.routingStatus === "entrance-unverified" && !navigationData?.selectedEntrance
-    ? null
-    : navigationData?.routingDestination || destination;
+  const winningEntrance = routeRequest.entrance;
+  const destination = winningEntrance?.coordinates || navigationData?.destination;
+  const routingDestination = winningEntrance?.routingAnchor || winningEntrance?.coordinates || navigationData?.routingDestination;
   const selectedKey = selectedResult
     ? `${selectedResult.buildingId}:${selectedResult.room || ""}`
     : "";
@@ -675,7 +622,7 @@ export default function HomePage() {
   );
   const selectedCollege = navigationData?.college;
   const selectedRecreationFacility = navigationData?.recreationFacility;
-  const arrivalSummary = getArrivalSummary(navigationData?.routeDetails);
+  const arrivalSummary = winningEntrance ? `Arrival: ${winningEntrance.name}. ${routeRequest.reason}` : getArrivalSummary(navigationData?.routeDetails);
   const shouldShowResults =
     sheetState === SHEET_STATES.RESULTS &&
     (hasActiveSearchQuery || isSearchFocused || isOriginSearch);
@@ -692,7 +639,7 @@ export default function HomePage() {
         isEstimated: Boolean(routeRequest.route.isEstimated),
         provider: routeRequest.route.provider
       }
-    : routePreview || {
+    : (routeRequest.status === ROUTE_STATES.TEMPORARY_FALLBACK && routePreview) || {
         destinationLabel: navigationData?.routeDetails.destinationLabel || "Selected destination",
         distanceLabel: "Route unavailable",
         walkTimeLabel: "Time unavailable",
@@ -722,19 +669,8 @@ export default function HomePage() {
     () =>
       shouldShowRoute && routeRequest.route
         ? buildRouteFeatureFromNormalizedRoute(routeRequest.route)
-        : shouldShowRoute &&
-            routePreview?.geoPath &&
-            routeRequest.status === ROUTE_STATES.TEMPORARY_FALLBACK
-          ? createRouteLineString(routePreview.geoPath)
-          : null,
-    [routePreview, routeRequest.route, routeRequest.status, shouldShowRoute]
-  );
-  const routeConnectorGeometry = useMemo(
-    () =>
-      shouldShowRoute && routeRequest.status === ROUTE_STATES.SUCCESS
-        ? createFinalConnectorGeometry(routingDestination, destination)
         : null,
-    [destination, routeRequest.status, routingDestination, shouldShowRoute]
+    [routeRequest.route, shouldShowRoute]
   );
   const mapMode = shouldShowRoute
     ? "route"
@@ -764,6 +700,8 @@ export default function HomePage() {
   });
 
   function resetRouteRequest() {
+    rerouteOnOriginChange.current = false;
+    routeSequenceRef.current += 1;
     routeAbortRef.current?.abort();
     setRouteRequest({
       status: ROUTE_STATES.IDLE,
@@ -779,8 +717,8 @@ export default function HomePage() {
     result,
     { collapseSheet = false, preserveCollegeExplorer = false } = {}
   ) {
-    if (result.type === "college") {
-      selectCollegeMarker(result.destinationId, { collapseSheet });
+    if (result.type === "college" || result.groupId) {
+      selectCollegeMarker(result.groupId || collegeCatalog.collegeForDestination(result.destinationId)?.id || result.destinationId, { collapseSheet });
       return;
     }
 
@@ -798,6 +736,11 @@ export default function HomePage() {
   }
 
   function selectOriginResult(result) {
+    const college = collegeCatalog.collegeForDestination(result.destinationId);
+    if (college || result.groupId) {
+      selectCollegeMarker(result.groupId || college.id, {collapseSheet: false, choosingOrigin: true});
+      return;
+    }
     const routingPoint = getCampusRoutingPoint(
       result.destinationId || result.buildingId,
       result.room
@@ -813,6 +756,7 @@ export default function HomePage() {
       source: routingPoint.source || "campus-search"
     });
     setOriginMode(ORIGIN_MODES.SELECTED);
+    rerouteOnOriginChange.current = Boolean(selectedResult);
     setOriginQuery(getDisplayTitle(result));
     setDevelopmentOriginId("current");
     setSearchMode(SEARCH_MODES.DESTINATION);
@@ -869,16 +813,16 @@ export default function HomePage() {
     runDemoSearch(action.query, { collapseSheet: true });
   }
 
-  function selectCollegeMarker(collegeId, { collapseSheet = true } = {}) {
-    const college = CAMPUS_COLLEGE_MARKERS.find((item) => item.id === collegeId);
+  function selectCollegeMarker(collegeId, { collapseSheet = true, choosingOrigin = isOriginSearch } = {}) {
+    const college = DESTINATION_GROUPS.find((item) => item.id === collegeId);
     if (!college) return;
 
     resetRouteRequest();
     setQuery("");
-    setSelectedResult(null);
+    if (!choosingOrigin) setSelectedResult(null);
     setActiveUtilityId("");
     setRoomLookupQuery("");
-    setSearchMode(SEARCH_MODES.DESTINATION);
+    setSearchMode(choosingOrigin ? SEARCH_MODES.ORIGIN : SEARCH_MODES.DESTINATION);
     setCollegeExploreActive(true);
     setSelectedCollegeId(college.id);
     setSheetState(SHEET_STATES.COLLEGES);
@@ -960,6 +904,7 @@ export default function HomePage() {
 
   function useCurrentLocation() {
     resetRouteRequest();
+    rerouteOnOriginChange.current = Boolean(selectedResult);
     setCollegeExploreActive(false);
     setSelectedCollegeId("");
     setOriginMode(ORIGIN_MODES.CURRENT);
@@ -1052,16 +997,18 @@ export default function HomePage() {
     });
 
     try {
-      const route = await requestWalkingRoute({
-        origin,
-        destination: routingDestination,
-        signal: controller.signal
+      const {route, entrance, reason} = await chooseEntrance({
+        buildingId: navigationData.normalizedBuilding?.id, roomId: selectedRoomRecord?.id,
+        entrances: campusResolver.getAllCampusEntrances().filter(e => e.buildingId === navigationData.normalizedBuilding?.id),
+        origin, fallbackPoint: routingDestination, signal: controller.signal, request: requestWalkingRoute,
+        options:stepFree ? {avoidStairs:true} : {}
       });
 
       if (routeSequenceRef.current !== requestSequence) return;
 
       setRouteRequest({
         status: ROUTE_STATES.SUCCESS,
+        entrance, reason,
         route,
         error: "",
         errorCode: "",
@@ -1072,10 +1019,15 @@ export default function HomePage() {
       if (error?.name === "AbortError" || routeSequenceRef.current !== requestSequence) return;
 
       if (error?.code === "PROVIDER_CONFIGURATION") {
+        setRouteRequest({status: ROUTE_STATES.ROUTING_UNAVAILABLE, route: null, error: "Live walking routing is not configured.", errorCode: error.code, httpStatus: error.status});
+        setSheetPosition(SHEET_POSITIONS.EXPANDED);
+        return;
+      }
+      if (canUseDirectLineFallback(error?.code || "ROUTE_REQUEST_FAILED")) {
         setRouteRequest({
-          status: ROUTE_STATES.ROUTING_UNAVAILABLE,
+          status: ROUTE_STATES.TEMPORARY_FALLBACK,
           route: null,
-          error: "Live campus routing is not connected on this deployment yet. Destination details and nearby utilities are still available.",
+          error: "No walking route is available. The estimate is based on straight-line distance, not a path you can follow.",
           errorCode: error.code,
           httpStatus: error.status || null,
           requestDurationMs: Math.round(performance.now() - requestStartedAt)
@@ -1100,6 +1052,7 @@ export default function HomePage() {
     const nextOriginId = event.target.value;
     setDevelopmentOriginId(nextOriginId);
     resetRouteRequest();
+    rerouteOnOriginChange.current = Boolean(selectedResult);
 
     if (nextOriginId === "current") {
       setOriginMode(ORIGIN_MODES.CURRENT);
@@ -1128,6 +1081,12 @@ export default function HomePage() {
   function requestDeviceLocation() {
     useCurrentLocation();
   }
+
+  useEffect(() => {
+    if (!rerouteOnOriginChange.current || !origin || !routingDestination) return;
+    rerouteOnOriginChange.current = false;
+    void previewRoute();
+  }, [origin?.lat, origin?.lng, selectedOrigin, routingDestination?.lat, routingDestination?.lng]);
 
   function selectUtilityCategory(categoryId) {
     setActiveUtilityId(categoryId);
@@ -1341,7 +1300,6 @@ export default function HomePage() {
             originLocation={routeOrigin}
             originType={originMode}
             routeGeometry={routeLineGeometry}
-            routeConnectorGeometry={routeConnectorGeometry}
             routeIsEstimated={routeRequest.status !== ROUTE_STATES.SUCCESS}
             selectedDestination={destination}
             showFallbackOrigin={false}
@@ -1439,11 +1397,15 @@ export default function HomePage() {
               {exploredCollege ? (
                 <div className="college-explorer-selection">
                   <strong>{exploredCollege.name}</strong>
-                  <span>
-                    {exploredCollege.associatedBuildings.length
-                      ? exploredCollege.associatedBuildings.join(", ")
-                      : "Linked college destinations are pending official campus data."}
-                  </span>
+                  <span>{exploredCollege.buildings.length ? "Choose a specific building." : "Individual buildings have not been mapped here yet. Choose another starting point or destination."}</span>
+                  {exploredCollege.source?.url && <a href={exploredCollege.source.url} target="_blank" rel="noreferrer">College information</a>}
+                  {exploredCollege.buildings.map(b => (
+                    <button key={b.id} type="button" className="sheet-text-button"
+                      disabled={isOriginSearch && !getCampusRoutingPoint(b.id)}
+                      onClick={() => selectActiveSearchResult({key:b.id, destinationId:b.id, buildingId:b.id, name:b.name, type:b.type})}>
+                      {b.name}
+                    </button>
+                  ))}
                 </div>
               ) : null}
               <div className="college-explorer-list" aria-label="UC San Diego colleges">
@@ -1455,7 +1417,7 @@ export default function HomePage() {
                     type="button"
                   >
                     <strong>{college.name}</strong>
-                    <span>{college.label}</span>
+                    <span>{college.buildings.length} cataloged buildings</span>
                   </button>
                 ))}
               </div>
@@ -1517,7 +1479,7 @@ export default function HomePage() {
                 <div className="sheet-empty-state">
                   {isOriginSearch
                     ? "Try Geisel Library, Price Center, Mandeville, Sixth College, or another UCSD place."
-                    : "Try CSB 115, MOS 0114, MANDE B202, DIB 122, Muir, Sixth, or Geisel."}
+                    : "No verified match for this search. Check the room number or search for the building."}
                 </div>
               )}
             </div>
@@ -1565,7 +1527,7 @@ export default function HomePage() {
               ) : null}
               <div className="sheet-metric-grid">
                 <div>
-                  <span>Distance</span>
+                  <span>Walking distance</span>
                   <strong>{routeDisplay.distanceLabel}</strong>
                 </div>
                 <div>
@@ -1583,26 +1545,27 @@ export default function HomePage() {
                   {navigationData.room ? ` • room ${navigationData.room}` : ""}
                   {navigationData.building.shortName ? ` • ${navigationData.building.shortName}` : ""}
                 </p>
-                {navigationData.normalizedBuilding?.routingStatus === "entrance-unverified" ? (
-                  <p className="sheet-supporting-copy">The marker shows the approximate building location. Walking directions will be available after an entrance is verified.</p>
+                {navigationData.normalizedBuilding?.routingStatus === "entrance-unverified" && !navigationData.selectedEntrance ? (
+                  <p className="sheet-supporting-copy">Walking directions will be available after a public entrance is verified.</p>
                 ) : null}
                 {selectedRoomRecord?.roomType ? (
                   <p className="sheet-supporting-copy">
                     {selectedRoomRecord.roomType}
                     {selectedRoomRecord.capacity ? ` • ${selectedRoomRecord.capacity} seats` : ""}
-                    {selectedRoomRecord.floor === 0 ? " • Basement" : selectedRoomRecord.floor != null ? ` • Floor ${selectedRoomRecord.floor}` : ""}
+                    {selectedRoomRecord.source?.sourceType === "classroom-attributes" && selectedRoomRecord.floorLabel != null ? ` • Level ${selectedRoomRecord.floorLabel}` : ""}
                     {selectedRoomRecord.source?.url ? <> • <a href={selectedRoomRecord.source.url} target="_blank" rel="noreferrer">UCSD Facilities</a></> : null}
                   </p>
                 ) : null}
                 {intelligence?.selectedEntrance ? (
                   <p className="sheet-supporting-copy">
-                    Preferred entrance: {intelligence.selectedEntrance.name}
+                    Arrival point: {intelligence.selectedEntrance.name}
                   </p>
                 ) : null}
               </div>
               <p className="sheet-summary">
                 {navigationData.instructions}
               </p>
+              {navigationData.directoryUrl && <a className="sheet-text-button" href={navigationData.directoryUrl} target="_blank" rel="noreferrer">Official UCSD information</a>}
               {arrivalSummary ? (
                 <p className="sheet-supporting-copy">{arrivalSummary}</p>
               ) : null}
@@ -1670,6 +1633,8 @@ export default function HomePage() {
                   ))}
                 </div>
               ) : null}
+              <label className="sheet-supporting-copy"><input type="checkbox" checked={stepFree}
+                onChange={e => {resetRouteRequest(); setStepFree(e.target.checked);}} /> Require a verified step-free route</label>
               <button
                 className="sheet-primary-action"
                 disabled={!canRequestRoute || routeRequest.status === ROUTE_STATES.LOADING}
@@ -1709,7 +1674,7 @@ export default function HomePage() {
               ) : null}
               {routeRequest.status === ROUTE_STATES.TEMPORARY_FALLBACK ? (
                 <div className="inline-alert inline-alert-warning">
-                  <strong>Temporary route preview.</strong> {routeRequest.error}
+                  <strong>Straight-line estimate, not a walking route.</strong> {routeRequest.error}
                 </div>
               ) : null}
               <div className="sheet-metric-grid">
@@ -1718,23 +1683,21 @@ export default function HomePage() {
                   <strong>{routeDisplay.originLabel}</strong>
                 </div>
                 <div>
-                  <span>{routeRequest.status === ROUTE_STATES.SUCCESS ? "Route distance" : "Est. distance"}</span>
+                  <span>{routeRequest.status === ROUTE_STATES.SUCCESS ? "Route distance" : "Straight-line distance"}</span>
                   <strong>{routeDisplay.distanceLabel}</strong>
                 </div>
                 <div>
-                  <span>{routeRequest.status === ROUTE_STATES.SUCCESS ? "Walk time" : "Est. walk time"}</span>
+                  <span>{routeRequest.status === ROUTE_STATES.SUCCESS ? "Walk time" : "Direct-line time estimate"}</span>
                   <strong>{routeDisplay.walkTimeLabel}</strong>
                 </div>
               </div>
-              <p className="sheet-summary">{navigationData.instructions}</p>
+              {routeRequest.status === ROUTE_STATES.SUCCESS && (
+                <EntranceHandoff key={routeSequenceRef.current} route={routeRequest.route}
+                  room={selectedRoomRecord} entrance={winningEntrance || navigationData.selectedEntrance}
+                  deviceOrigin={originMode === ORIGIN_MODES.CURRENT} onApproach={setSheetPosition} />
+              )}
               {arrivalSummary ? (
                 <p className="sheet-supporting-copy">{arrivalSummary}</p>
-              ) : null}
-              <IndoorDirectionsDetails indoorDirections={navigationData.indoorDirections} />
-              {!hasIndoorDirections(navigationData.indoorDirections) ? (
-                <p className="sheet-supporting-copy">
-                  Detailed indoor directions are not available yet.
-                </p>
               ) : null}
               {activeUtility?.id === "room-lookup" ? (
                 <RoomLookupPanel
@@ -1750,7 +1713,7 @@ export default function HomePage() {
               <p className="sheet-supporting-copy">
                 {routeRequest.status === ROUTE_STATES.SUCCESS
                   ? "Outdoor walking guidance is separated from building and room arrival notes."
-                  : "Accessibility preferences are coming soon. Current preview uses the campus walking estimate."}
+                  : "The straight-line estimate does not account for paths, barriers, accessibility, or building access."}
               </p>
               {routeRequest.status === ROUTE_STATES.SUCCESS && routeDisplay.warnings?.length ? (
                 <div className="inline-alert inline-alert-warning">

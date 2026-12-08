@@ -15,6 +15,8 @@
     "campus-data:normalize:classrooms": "node scripts/campus-data/normalize-ucsd-classrooms.mjs",
     "campus-data:reconcile": "node scripts/campus-data/reconcile-building-room-links.mjs",
     "campus-data:compare": "node scripts/campus-data/compare-campus-data.mjs",
+    "campus-data:inventory": "node scripts/campus-data/inventory-review.mjs",
+    "campus-data:directories": "python3 scripts/campus-data/stage-directories.py",
     "campus-data:validate": "node scripts/campus-data/validate-campus-data.mjs",
     "campus-data:audit": "npm run campus-data:fetch:buildings && npm run campus-data:fetch:classrooms && npm run campus-data:fetch:media && npm run campus-data:normalize:buildings && npm run campus-data:normalize:classrooms && npm run campus-data:reconcile && npm run campus-data:compare && npm run campus-data:validate",
     "check:indoor-data": "node scripts/check-indoor-data.mjs",

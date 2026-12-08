@@ -57,15 +57,11 @@ const UNDERGRADUATE_COLLEGE_HOUSING = [
     name: "Thurgood Marshall College Housing",
     aliases: ["marshall housing", "tmc housing", "ridge walk living learning neighborhood"],
     type: "college housing",
-    source: hdhSource(HDH_PREVIEWS_URL),
-    inventoryStatus: "incomplete-public-building-names-pending",
+    source: {authority:"Thurgood Marshall College", url:"https://marshall.ucsd.edu/about-us/ridge-walk-north-living-and-learning-neighborhood/index.html", retrievedAt:"2026-12-08"},
+    inventoryStatus: "partial-public-building-names",
     documentedResidentialBuildings: [
-      {
-        name: "Ridge Walk Living Learning Neighborhood apartments",
-        buildingId: null,
-        category: "apartment complex",
-        verificationStatus: "needs-official-building-list-and-coordinates"
-      }
+      {name:"Alianza",buildingId:"alianza",category:"residential tower",verificationStatus:"entrance-unverified"},
+      {name:"Umoja",buildingId:"umoja",category:"residential tower",verificationStatus:"entrance-unverified"}
     ],
     documentedNavigationPlaces: ["Thurgood Marshall Residence Life Office"]
   },
@@ -159,8 +155,8 @@ const UNDERGRADUATE_COLLEGE_HOUSING = [
     inventoryStatus: "complete-from-public-hdh-map-needs-coordinate-verification",
     documentedResidentialBuildings: [
       { name: "Pulse", buildingId: null, category: "residence hall", verificationStatus: "needs-coordinate-verification" },
-      { name: "Podemos", buildingId: null, category: "residence hall", verificationStatus: "needs-coordinate-verification" },
-      { name: "Sankofa", buildingId: null, category: "residence hall", verificationStatus: "needs-coordinate-verification" },
+      { name: "Podemos", buildingId: "podemos", category: "residence hall", verificationStatus: "entrance-unverified" },
+      { name: "Sankofa", buildingId: "sankofa", category: "residence hall", verificationStatus: "entrance-unverified" },
       { name: "Azad", buildingId: null, category: "residence hall", verificationStatus: "needs-coordinate-verification" },
       { name: "Survivance", buildingId: null, category: "residence hall", verificationStatus: "needs-coordinate-verification" }
     ],
@@ -192,10 +188,10 @@ const UPPER_DIVISION_HOUSING = [
     name: "Pepper Canyon West",
     aliases: ["pepper canyon west", "pcw", "rya", "vela"],
     type: "housing community",
-    buildingIds: [],
+    buildingIds: ["pepper-canyon-west-rya", "pepper-canyon-west-vela"],
     documentedResidentialBuildings: [
-      { name: "Rya", buildingId: null, category: "residential tower", verificationStatus: "needs-coordinate-verification" },
-      { name: "Vela", buildingId: null, category: "residential tower", verificationStatus: "needs-coordinate-verification" }
+      { name: "Rya", buildingId: "pepper-canyon-west-rya", category: "residential tower", verificationStatus: "entrance-unverified" },
+      { name: "Vela", buildingId: "pepper-canyon-west-vela", category: "residential tower", verificationStatus: "entrance-unverified" }
     ],
     source: hdhSource("https://hdhughousing.ucsd.edu/living-on-campus/neighborhoods/village/pepper-canyon-west/index.html"),
     inventoryStatus: "public-building-names-not-yet-routable"

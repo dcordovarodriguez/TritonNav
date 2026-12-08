@@ -1,5 +1,20 @@
 const CAMPUS_ENTRANCES = [
   {
+    id: "coalition-glass-center-front-door",
+    buildingId: "coalition",
+    name: "Glass Center front door",
+    type: "nearby",
+    coordinates: { lat: 32.882, lng: -117.24069444444444 },
+    accessible: null,
+    roomAccessUnverified: true,
+    notes: "UC San Diego publishes this Glass Center front-door location. Access from this door to Coalition classrooms has not been verified; follow posted signs.",
+    source: {
+      authority: "UC San Diego Glass Center",
+      url: "https://glasscenter.ucsd.edu/about-us/index.html",
+      retrievedAt: "2026-11-14"
+    }
+  },
+  {
     id: "geisel-library-main",
     buildingId: "geisel-library",
     name: "Library Walk entrance",

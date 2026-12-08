@@ -6,6 +6,8 @@ import {
   validateWalkingRouteRequest
 } from "@/lib/routing/routeModel.mjs";
 import { requestValhallaWalkingRoute } from "@/services/routing/valhallaProvider.mjs";
+import { createProviderBudget } from "@/lib/routing/providerBudget.mjs";
+const acquire = createProviderBudget();
 
 const RESPONSE_HEADERS = {
   "Cache-Control": "no-store",
@@ -58,8 +60,12 @@ export async function POST(request) {
     }
 
     const routeRequest = validateWalkingRouteRequest(body);
-    const route = await requestValhallaWalkingRoute(routeRequest);
-    return jsonResponse(route);
+    const release = acquire();
+    if (!release) return Response.json({error: {code: "RATE_LIMITED", message: "Walking routing is busy. Please try again shortly."}},
+      {status:429, headers:{...RESPONSE_HEADERS, "Retry-After":"60"}});
+    try {
+      return jsonResponse(await requestValhallaWalkingRoute(routeRequest));
+    } finally { release(); }
   } catch (error) {
     if (error instanceof RoutingError) {
       console.warn("[walking-route]", error.code, error.message);

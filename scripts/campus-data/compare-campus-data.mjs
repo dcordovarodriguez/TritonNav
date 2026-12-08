@@ -25,6 +25,7 @@ const sourceMeta = { checkedAt, campusBounds, officialBuildingSource: buildingDa
 const newBuildingReport = { ...sourceMeta, currentRepoBuildingCount: CAMPUS_BUILDINGS.length, officialBuildingPointCount: buildingData.count, coreEnvelopeCandidateCount: core.length, newCandidateCount: newBuildings.length, newOperationalCount: newBuildings.filter((item) => item.operationalStatus === "operational").length, candidates: newBuildings };
 const classroomReport = { ...sourceMeta, currentRepoRoomCount: CAMPUS_ROOMS.length, officialFacilitiesRoomRowCount: roomData.rooms.length, officialRegistrarControlledClassroomCount: eligibleClassrooms.length, newClassroomCount: newClassrooms.length, newClassrooms };
 await Promise.all([
+  writeJson(path.join(REPORT_DIR, "counts.json"), { checkedAt, points: buildingData.count, unmatchedBuildings: newBuildings.length, roomRows: roomData.rooms.length, unmatchedRooms: newClassrooms.length }),
   writeJson(path.join(REPORT_DIR, "new-buildings.json"), newBuildingReport),
   writeJson(path.join(REPORT_DIR, "classroom-diff.json"), classroomReport),
   writeJson(path.join(REPORT_DIR, "unmatched-classrooms.json"), { ...sourceMeta, count: unmatched.length, classrooms: unmatched })
@@ -49,7 +50,7 @@ const ridge = [
   ``,
   `Buildings: Brian C. Malk Hall; Coalition. Source rows: ${roomSummary.sourceRows}. Room type counts: ${roomSummary.classrooms} Classroom, ${roomSummary.lectureHalls} Lecture Hall. Positive capacity: ${roomSummary.capacityKnown}. Accessibility fields present: ${roomSummary.accessibilityDataKnown}. Media rows with metadata: ${roomSummary.mediaData}.`,
   ``,
-  `The Facilities export currently groups 19 records under these two building names. Its room types and counts do not match a simple “19 general assignment classrooms plus one lecture hall” interpretation; the records are listed exactly as published for human reconciliation.`,
+  `These are source room records, not a verified count of general-assignment classrooms.`,
   ``,
   table(priorityRooms.map((room) => ({ building: room.buildingName, room: room.registrarCode, type: room.roomType, capacity: room.capacity, floor: room.floor, code: room.registrarCode, wheelchair: room.wheelchairSeats, technology: Object.entries(room.technology).map(([key, value]) => `${key}: ${value}`).join("; "), source: room.sourceUrl })), ["building", "room", "type", "capacity", "floor", "code", "wheelchair", "technology", "source"]),
   ``,
