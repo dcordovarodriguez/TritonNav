@@ -233,7 +233,7 @@ export default function MapView({
   exploreMarkers = [],
   onSelectExploreMarker = null,
   routeIsEstimated = true,
-  allowEndpointRouteFallback = process.env.NODE_ENV !== "production",
+  allowEndpointRouteFallback = false,
   bottomSheetState = "expanded",
   mapMode = "default",
   showFallbackOrigin = true,
@@ -719,7 +719,7 @@ export default function MapView({
       ) : null}
       {mapMode === "route" && mapRouteGeometry ? (
         <div className="maplibre-route-note">
-          {routeIsEstimated ? "Temporary route preview" : "Walking route preview"}
+          {routeIsEstimated ? "Straight-line estimate — not a walking route" : "Walking route preview"}
         </div>
       ) : null}
     </div>

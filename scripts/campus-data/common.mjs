@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const RAW_DIR = path.join(ROOT, "data/campus/imports/raw/ucsd");
 export const GENERATED_DIR = path.join(ROOT, "data/campus/imports/generated/ucsd");
-export const REPORT_DIR = path.join(ROOT, "reports");
+export const REPORT_DIR = path.join(GENERATED_DIR, "review");
 export const GIS_ROOT = "https://admin-enterprise-gis.ucsd.edu/server/rest/services/Buildings/Buildings_Campus_Map/MapServer";
 export const CLASSROOM_URL = "https://facilities.ucsd.edu/NA/ClassroomAttributes/ClassroomAttributes.xls";
 export const CLASSROOM_PAGE = "https://facilities.ucsd.edu/NA/ClassroomAttributes/Default.htm?view=ClassroomAttributes";
@@ -20,7 +20,7 @@ export function stamp(date = new Date()) {
 }
 
 export async function fetchText(url) {
-  const response = await fetch(url, { headers: { "user-agent": "TritonNav-campus-data-audit/1.0" } });
+  const response = await fetch(url, { signal: AbortSignal.timeout(30000), headers: { "user-agent": "TritonNav-campus-data-audit/1.0" } });
   if (!response.ok) throw new Error(`GET ${url} returned HTTP ${response.status}`);
   return response.text();
 }

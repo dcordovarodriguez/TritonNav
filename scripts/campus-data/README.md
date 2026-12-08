@@ -1,6 +1,6 @@
 # UCSD campus data audit
 
-This workflow reads public UC San Diego sources, stores timestamped snapshots in the already-ignored `data/campus/imports/raw/` directory, normalizes them into the already-ignored `data/campus/imports/generated/` directory, and writes comparison reports under `reports/`. It never writes `data/campus/*.js` or automatically creates a PR.
+This workflow reads public UC San Diego sources, stores timestamped snapshots under ignored `data/campus/imports/raw/`, and writes normalized data and review reports under ignored `data/campus/imports/generated/ucsd/`. It never writes the app catalog or creates a PR.
 
 ```sh
 npm run campus-data:audit
@@ -12,8 +12,13 @@ The classroom and media pipeline reads the public [Facilities classroom export](
 
 The comparison uses a broad campus-core envelope to keep UCSD-wide facilities outside the primary candidate list. This envelope is a discovery aid only. An unmatched GIS record is not automatically a TritonNav destination. Room links are made only when an official building name or alias exactly matches a current canonical record; unresolved room links are reported.
 
-Reports include new building candidates, classroom differences, unmatched building-to-room links, and a Ridge Walk North inventory. Review source lifecycle conflicts, college/building aliases, the 19 Ridge Walk North classroom-export records, and room anchors before any data PR. Local validation checks IDs, coordinates, room/building/entrance references, aliases, HTTPS source URLs when present, and coverage of all eight colleges.
+Reports include building candidates, room differences, unresolved parent links and a Ridge Walk North inventory. Review lifecycle conflicts, aliases, floors, and anchors before publishing.
 
-The Tuesday GitHub Action runs at 17:00 UTC (09:00 PDT or 10:00 PST), supports `workflow_dispatch`, uses concurrency protection, and has only `contents: read` and `issues: write`. It creates or updates a dated issue only when the comparison finds candidates. It does not modify campus data or open a PR.
+The Tuesday GitHub Action (17:00 UTC) is gated by `UCSD_DATA_AUDIT_AUTHORIZED`. If explicitly authorized, it uploads aggregate counts only and updates a review issue; it does not publish campus data.
 
-The initial Markdown reports are committed as review evidence. Full generated JSON comparisons, including detailed footprint coordinates, remain ignored locally and are uploaded with the Markdown reports as Actions artifacts. Regenerate them with the audit command; they are not canonical campus data.
+## Local review (December 2026)
+
+Run `npm run campus-data:audit`, then `npm run campus-data:directories` and `npm run campus-data:inventory`.
+The detailed current reports are now in ignored `data/campus/imports/generated/ucsd/review/`, not the historical tracked `reports/` snapshots.
+No download changes the runtime catalog. Do not enable the scheduled job or publish raw records without source-owner approval.
+See [the expansion report](../../docs/campus-expansion/README.md).

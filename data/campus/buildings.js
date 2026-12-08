@@ -38,6 +38,7 @@ function officialHdhSource(url = HDH_NEIGHBORHOODS_URL) {
 }
 
 const CAMPUS_BUILDINGS = [
+  ...require("./tritonCenter.js").buildings,
   {
     id: "geisel-library",
     name: "Geisel Library",
@@ -280,6 +281,8 @@ const CAMPUS_BUILDINGS = [
   },
   {
     id: "student-health-wellness-center",
+    replacementId: "student-health-services",
+    operationalStatus: "relocated",
     name: "Student Health and Wellness Center",
     officialName: "Student Health and Wellness Center",
     code: "SHW",
@@ -1147,7 +1150,7 @@ const CAMPUS_BUILDINGS = [
     ],
     "indoorDataAvailable": false
   }
-];
+].map(b => b.operationalStatus ? b : {...b, operationalStatus:"unverified", legacyOutdoorArrival:true});
 
 module.exports = {
   CAMPUS_BUILDINGS,

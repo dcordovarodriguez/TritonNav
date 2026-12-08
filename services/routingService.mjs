@@ -31,7 +31,8 @@ export async function requestWalkingRoute({ origin, destination, options = {}, s
   };
   const requestKey = createWalkingRouteRequestKey(requestBody);
 
-  if (activeRequests.has(requestKey)) {
+  // Independently abortable requests must not inherit another caller's signal.
+  if (!signal && activeRequests.has(requestKey)) {
     return activeRequests.get(requestKey);
   }
 
@@ -58,9 +59,9 @@ export async function requestWalkingRoute({ origin, destination, options = {}, s
       return payload;
     })
     .finally(() => {
-      activeRequests.delete(requestKey);
+      if (!signal) activeRequests.delete(requestKey);
     });
 
-  activeRequests.set(requestKey, requestPromise);
+  if (!signal) activeRequests.set(requestKey, requestPromise);
   return requestPromise;
 }

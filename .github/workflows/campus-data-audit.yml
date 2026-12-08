@@ -16,6 +16,7 @@ permissions:
 
 jobs:
   compare-official-data:
+    if: vars.UCSD_DATA_AUDIT_AUTHORIZED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -32,10 +33,7 @@ jobs:
         with:
           name: campus-data-review-${{ github.run_id }}
           path: |
-            reports/new-buildings.*
-            reports/classroom-diff.*
-            reports/unmatched-classrooms.json
-            reports/ridge-walk-north-classrooms.md
+            data/campus/imports/generated/ucsd/review/counts.json
           if-no-files-found: error
           retention-days: 30
       - name: Create or update an issue when the comparison finds work
@@ -43,8 +41,9 @@ jobs:
         with:
           script: |
             const fs = require('node:fs');
-            const buildings = JSON.parse(fs.readFileSync('reports/new-buildings.json', 'utf8'));
-            const classrooms = JSON.parse(fs.readFileSync('reports/classroom-diff.json', 'utf8'));
+            const review = 'data/campus/imports/generated/ucsd/review';
+            const buildings = JSON.parse(fs.readFileSync(review + '/new-buildings.json', 'utf8'));
+            const classrooms = JSON.parse(fs.readFileSync(review + '/classroom-diff.json', 'utf8'));
             const hasWork = buildings.newCandidateCount > 0 || classrooms.newClassroomCount > 0;
             if (!hasWork) {
               core.info('No new official data candidates; no issue created.');

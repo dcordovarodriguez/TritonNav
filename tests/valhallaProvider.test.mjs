@@ -385,7 +385,7 @@ test("rejects incomplete provider authentication configuration", async () => {
   }
 });
 
-test("returns an explicit accessibility warning without adding unsupported costing options", async () => {
+test("does not return an ordinary pedestrian route for a step-free requirement", async () => {
   const originalFetch = globalThis.fetch;
   const originalBaseUrl = process.env.VALHALLA_BASE_URL;
   const originalApiKey = process.env.VALHALLA_API_KEY;
@@ -409,15 +409,12 @@ test("returns an explicit accessibility warning without adding unsupported costi
       };
     };
 
-    const route = await requestValhallaWalkingRoute({
+    await assert.rejects(requestValhallaWalkingRoute({
       origin,
       destination,
       options: { wheelchair: true, avoidStairs: true }
-    });
-
-    assert.equal("costing_options" in requestBody, false);
-    assert.equal(route.warnings.length, 1);
-    assert.match(route.warnings[0], /wheelchair-accessible routing is not guaranteed/);
+    }), /verified step-free/);
+    assert.equal(requestBody, undefined);
   } finally {
     globalThis.fetch = originalFetch;
     restoreEnvValue("VALHALLA_BASE_URL", originalBaseUrl);

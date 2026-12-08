@@ -93,7 +93,8 @@ test("resolves Sixth College", () => {
   const destination = campusResolver.resolveCampusDestination("Sixth College");
   assert.equal(destination?.building.id, "sixth-college");
   assert.equal(destination.kind, "college");
-  assertCoordinate(destination.destination);
+  assertCoordinate(destination.displayCoordinate);
+  assert.equal(destination.routingCoordinate, null);
 });
 
 test("supports alias resolution", () => {
@@ -124,8 +125,7 @@ test("resolves supported destinations to routable coordinates", () => {
     "MANDE B202",
     "CSB 115",
     "MOS 0114",
-    "DIB 122",
-    "Sixth College"
+    "DIB 122"
   ]) {
     assertCoordinate(campusResolver.resolveDestinationToRoutableCoordinate(query));
   }
@@ -352,7 +352,7 @@ test("housing coverage reports imported and pending residential buildings", () =
   assert.ok(erc.residentialBuildingsDiscovered >= 14);
   assert.ok(erc.residentialBuildingsImported >= 5);
   assert.ok(eighth);
-  assert.equal(eighth.residentialBuildingsImported, 0);
+  assert.equal(eighth.residentialBuildingsImported, 2);
   assert.ok(eighth.buildingsStillRequiringVerification.includes("Pulse"));
 });
 
@@ -411,7 +411,9 @@ test("destination intelligence room lookup uses known room records only", () => 
   const rooms = getRoomsForBuilding("mandeville-center");
 
   assert.ok(rooms.some((room) => room.number === "B202"));
-  assert.equal(rooms.find((room) => room.number === "B202")?.hasIndoorDirections, true);
+  const basementRoom = rooms.find((room) => room.number === "B202");
+  assert.ok(basementRoom.indoorDirections, "Keep curated notes available for review");
+  assert.equal(basementRoom.hasIndoorDirections, false, "Unverified notes are not turn-by-turn guidance");
   assert.deepEqual(getRoomsForBuilding("center-hall"), []);
 });
 
@@ -446,7 +448,8 @@ test("campus coverage report summarizes first-batch data quality", () => {
   assert.ok(report.totals.utilities >= 1);
   assert.ok(report.buildingsByDistrict["health-sciences"] >= 6);
   assert.ok(report.buildingsByCategory.health >= 5);
-  assert.ok(report.completeness.withCentroid >= report.totals.buildings);
+  assert.equal(report.completeness.withCentroid + report.buildings.missingCoordinates.length, report.totals.buildings);
+  assert.ok(report.buildings.missingCoordinates.includes("triton-health-wellness"));
   assert.ok(report.sourceStatus.buildings);
   assert.equal(report.buildings.discovered, report.totals.buildings);
   assert.ok(report.buildings.verified >= 1);

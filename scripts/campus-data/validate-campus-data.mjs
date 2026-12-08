@@ -14,12 +14,16 @@ function validCoordinate(lat, lng) { return lat != null && lng != null && Number
 uniqueIds(CAMPUS_BUILDINGS, "Building"); uniqueIds(CAMPUS_ROOMS, "Room"); uniqueIds(CAMPUS_ENTRANCES, "Entrance");
 const buildingIds = new Set(CAMPUS_BUILDINGS.map((item) => item.id));
 const entranceIds = new Set(CAMPUS_ENTRANCES.map((item) => item.id));
+const { CAMPUS_PLACES } = require("../../data/campus/places.js");
+uniqueIds([...CAMPUS_BUILDINGS,...CAMPUS_ROOMS,...CAMPUS_ENTRANCES,...CAMPUS_PLACES.filter(p=>p.directoryEntry)], "Canonical directory");
+for (const p of CAMPUS_PLACES.filter(p=>p.directoryEntry)) check(buildingIds.has(p.relatedBuildingId), `Orphan directory place: ${p.id}`);
 for (const item of CAMPUS_BUILDINGS) if (item.centroid) check(validCoordinate(item.centroid.lat, item.centroid.lng), `Invalid building coordinates: ${item.id}`);
 for (const item of CAMPUS_ENTRANCES) check(validCoordinate(item.coordinates?.lat, item.coordinates?.lng), `Invalid entrance coordinates: ${item.id}`);
 for (const item of CAMPUS_ENTRANCES) check(buildingIds.has(item.buildingId), `Entrance references missing building: ${item.id} -> ${item.buildingId}`);
 for (const item of CAMPUS_ROOMS) {
   check(buildingIds.has(item.buildingId), `Room references missing building: ${item.id} -> ${item.buildingId}`);
   if (item.preferredEntranceId) check(entranceIds.has(item.preferredEntranceId), `Room references missing entrance: ${item.id} -> ${item.preferredEntranceId}`);
+  if (item.preferredEntranceId) check(CAMPUS_ENTRANCES.some(e=>e.id===item.preferredEntranceId && e.buildingId===item.buildingId), `Room entrance belongs to different building: ${item.id}`);
 }
 const aliases = new Map();
 for (const item of [...CAMPUS_BUILDINGS, ...CAMPUS_COLLEGES]) for (const alias of item.aliases || []) {
